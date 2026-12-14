@@ -142,6 +142,10 @@ pub fn Segment(comptime K: type, comptime V: type, comptime Ctx: type) type {
         }
 
         pub fn put(self: *Self, allocator: Allocator, key: K, value: V, config: cache.PutConfig) !*Entry {
+            return self.putInternal(allocator, key, value, config, false);
+        }
+
+        fn putInternal(self: *Self, allocator: Allocator, key: K, value: V, config: cache.PutConfig, borrow_entry: bool) !*Entry {
             const io = self.io;
             const entry_size = if (IS_SIZED) V.size(value) else config.size;
             const expires = @as(u32, @intCast(std.Io.Timestamp.now(io, .real).toSeconds())) + config.ttl;
@@ -175,6 +179,9 @@ pub fn Segment(comptime K: type, comptime V: type, comptime Ctx: type) type {
 
                 node.* = List.Node{ .value = entry };
                 entry.* = Entry.init(allocator, owned_key, value, entry_size, expires);
+                if (borrow_entry) {
+                    entry.borrow();
+                }
                 entry._node = node;
 
                 {
@@ -240,9 +247,7 @@ pub fn Segment(comptime K: type, comptime V: type, comptime Ctx: type) type {
                 return v;
             }
             if (try loader(state, key)) |value| {
-                const entry = try self.put(allocator, key, value, config);
-                entry.borrow();
-                return entry;
+                return try self.putInternal(allocator, key, value, config, true);
             }
             return null;
         }
